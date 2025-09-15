@@ -70,6 +70,8 @@
 #define PALMDB_RECORD_INFO_SIZE 8 /**< Record info header size of each pdb record */
 /** @} */
 
+#define REC_FILE_TYPE_MAX 10
+
 /** 
  @defgroup mobi_pdb_defs Default values for pdb record header structure
  @{
@@ -139,6 +141,8 @@ MOBI_RET mobi_utf8_to_cp1252(char *output, const char *input, size_t *outsize, c
 uint8_t mobi_ligature_to_cp1252(const uint8_t byte1, const uint8_t byte2);
 uint16_t mobi_ligature_to_utf16(const uint32_t byte1, const uint32_t byte2);
 MOBIFiletype mobi_determine_resource_type(const MOBIPdbRecord *record);
+MOBIFiletype mobi_determine_resource_type_for_file(const MOBIPdbRecord *record, MobiSourceCallback callback, void *user_data);
+MOBIFiletype mobi_determine_resource_type_for_buf(MOBIBuffer *buf);
 MOBIFiletype mobi_determine_flowpart_type(const MOBIRawml *rawml, const size_t part_number);
 MOBI_RET mobi_base32_decode(uint32_t *decoded, const char *encoded);
 MOBIFiletype mobi_get_resourcetype_by_uid(const MOBIRawml *rawml, const size_t uid);

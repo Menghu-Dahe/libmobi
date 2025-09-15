@@ -30,4 +30,8 @@ void mobi_free_tagx(MOBITagx *tagx);
 void mobi_free_ordt(MOBIOrdt *ordt);
 void mobi_free_index_entries(MOBIIndx *indx);
 
+MOBIRecIndexList *mobi_init_rec_index_list();
+MOBIChildList *mobi_init_child_list();
+MOBIChild *mobi_init_child();
+
 #endif

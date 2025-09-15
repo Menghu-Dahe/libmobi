@@ -2597,6 +2597,37 @@ MOBI_RET mobi_decode_font_resource(unsigned char **decoded_font, size_t *decoded
  @return MOBIFiletype file type, T_UNKNOWN if not determined, T_BREAK if end of records mark found
  */
 MOBIFiletype mobi_determine_resource_type(const MOBIPdbRecord *record) {
+    return record->type;
+}
+
+MOBIFiletype
+mobi_determine_resource_type_for_file(const MOBIPdbRecord *record, MobiSourceCallback callback,
+                                      void *user_data) {
+    const size_t ret = callback(user_data, NULL, record->offset, 0, MOBI_SOURCE_SEEK_SET);
+    if (ret == -1) {
+        debug_print("Record %i not found\n", rec->uid);
+        return T_UNKNOWN;
+    }
+
+    MOBIBuffer *buf = mobi_buffer_init(REC_FILE_TYPE_MAX);
+    if (buf == NULL) {
+        debug_print("%s\n", "Memory allocation failed");
+        return T_UNKNOWN;
+    }
+    const size_t len = callback(user_data, buf->data, 1, REC_FILE_TYPE_MAX, MOBI_SOURCE_READ);
+    if (len != REC_FILE_TYPE_MAX) {
+        mobi_buffer_free(buf);
+        return T_UNKNOWN;
+    }
+
+    MOBIFiletype file_type = mobi_determine_resource_type_for_buf(buf);
+
+    mobi_buffer_free(buf);
+
+    return file_type;
+}
+
+MOBIFiletype mobi_determine_resource_type_for_buf(MOBIBuffer *buf) {
     /* Kindle supports GIF, BMP, JPG, PNG, SVG images. */
     /* GIF: 47 49 46 38 37 61 (GIF87a), 47 49 46 38 39 61 (GIF89a) */
     /* BMP: 42 4D (BM) + 4 byte file length le */
@@ -2604,7 +2635,7 @@ MOBIFiletype mobi_determine_resource_type(const MOBIPdbRecord *record) {
     /* PNG: 89 50 4E 47 0D 0A 1A 0A */
     /* SVG is XML-based format, so stored in flow parts */
     /* FONT: must be decoded */
-    if (record->size < 4) {
+    if (buf->maxlen < 4) {
         return T_UNKNOWN;
     }
     const unsigned char jpg_magic[] = "\xff\xd8\xff";
@@ -2616,32 +2647,32 @@ MOBIFiletype mobi_determine_resource_type(const MOBIPdbRecord *record) {
     const unsigned char video_magic[] = VIDE_MAGIC;
     const unsigned char boundary_magic[] = BOUNDARY_MAGIC;
     const unsigned char eof_magic[] = EOF_MAGIC;
-    if (memcmp(record->data, jpg_magic, 3) == 0) {
+    if (memcmp(buf->data, jpg_magic, 3) == 0) {
         return T_JPG;
     }
-    if (memcmp(record->data, gif_magic, 4) == 0) {
+    if (memcmp(buf->data, gif_magic, 4) == 0) {
         return T_GIF;
     }
-    if (record->size >= 8 && memcmp(record->data, png_magic, 8) == 0) {
+    if (buf->maxlen >= 8 && memcmp(buf->data, png_magic, 8) == 0) {
         return T_PNG;
     }
-    if (memcmp(record->data, font_magic, 4) == 0) {
+    if (memcmp(buf->data, font_magic, 4) == 0) {
         return T_FONT;
     }
-    if (record->size >= 8 && memcmp(record->data, boundary_magic, 8) == 0) {
+    if (buf->maxlen >= 8 && memcmp(buf->data, boundary_magic, 8) == 0) {
         return T_BREAK;
     }
-    if (memcmp(record->data, eof_magic, 4) == 0) {
+    if (memcmp(buf->data, eof_magic, 4) == 0) {
         return T_BREAK;
     }
-    if (record->size >= 6 && memcmp(record->data, bmp_magic, 2) == 0) {
-        const size_t bmp_size = mobi_get32le(&record->data[2]);
-        if (record->size == bmp_size) {
+    if (buf->maxlen >= 6 && memcmp(buf->data, bmp_magic, 2) == 0) {
+        const size_t bmp_size = mobi_get32le(&buf->data[2]);
+        if (buf->maxlen == bmp_size) {
             return T_BMP;
         }
-    } else if (memcmp(record->data, audio_magic, 4) == 0) {
+    } else if (memcmp(buf->data, audio_magic, 4) == 0) {
         return T_AUDIO;
-    } else if (memcmp(record->data, video_magic, 4) == 0) {
+    } else if (memcmp(buf->data, video_magic, 4) == 0) {
         return T_VIDEO;
     }
     return T_UNKNOWN;
@@ -3018,7 +3049,8 @@ size_t mobi_get_kf8offset(const MOBIData *m) {
  @param[in] m MOBIData structure
  @return KF8 Boundary record sequential number or MOBI_NOTSET if not found
  */
-size_t mobi_get_kf8boundary_seqnumber(const MOBIData *m) {
+size_t
+mobi_get_kf8boundary_seqnumber(const MOBIData *m, MobiSourceCallback callback, void *user_data) {
     if (m == NULL) {
         debug_print("%s", "Mobi structure not initialized\n");
         return MOBI_NOTSET;
@@ -3029,8 +3061,39 @@ size_t mobi_get_kf8boundary_seqnumber(const MOBIData *m) {
         rec_number--;
         const MOBIPdbRecord *record = mobi_get_record_by_seqnumber(m, rec_number);
         if (record && record->size >= sizeof(BOUNDARY_MAGIC) - 1) {
-            if (memcmp(record->data, BOUNDARY_MAGIC, sizeof(BOUNDARY_MAGIC) - 1) == 0) {
-                return rec_number;
+            if (record->data == NULL) {
+                const size_t ret = callback(user_data, NULL, record->offset, 0,
+                                            MOBI_SOURCE_SEEK_SET);
+                if (ret == -1) {
+                    return MOBI_NOTSET;
+                }
+
+                const int read_length = sizeof(BOUNDARY_MAGIC) - 1;
+
+                MOBIBuffer *buf = mobi_buffer_init(read_length);
+                if (buf == NULL) {
+                    return MOBI_NOTSET;
+                }
+                const size_t len = callback(user_data, buf->data, 1, read_length,
+                                            MOBI_SOURCE_READ);
+                if (len != read_length) {
+                    mobi_buffer_free(buf);
+                    return MOBI_NOTSET;
+                }
+
+                size_t ret_value = MOBI_NOTSET;
+
+                if (memcmp(buf->data, BOUNDARY_MAGIC, sizeof(BOUNDARY_MAGIC) - 1) == 0) {
+                    ret_value = rec_number;
+                }
+
+                mobi_buffer_free(buf);
+
+                return ret_value;
+            } else {
+                if (memcmp(record->data, BOUNDARY_MAGIC, sizeof(BOUNDARY_MAGIC) - 1) == 0) {
+                    return rec_number;
+                }
             }
         }
     }

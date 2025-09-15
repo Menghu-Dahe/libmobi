@@ -25,12 +25,12 @@
  @param[in] file Filedescriptor to read from
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_load_pdbheader(MOBIData *m, FILE *file) {
+MOBI_RET mobi_load_pdbheader(MOBIData *m, MobiSourceCallback callback, void *user_data) {
     if (m == NULL) {
         debug_print("%s", "Mobi structure not initialized\n");
         return MOBI_INIT_FAILED;
     }
-    if (!file) {
+    if (callback == NULL || user_data == NULL) {
         return MOBI_FILE_NOT_FOUND;
     }
     MOBIBuffer *buf = mobi_buffer_init(PALMDB_HEADER_LEN);
@@ -38,7 +38,7 @@ MOBI_RET mobi_load_pdbheader(MOBIData *m, FILE *file) {
         debug_print("%s\n", "Memory allocation failed");
         return MOBI_MALLOC_FAILED;
     }
-    const size_t len = fread(buf->data, 1, PALMDB_HEADER_LEN, file);
+    const size_t len = callback(user_data, buf->data, 1, PALMDB_HEADER_LEN, MOBI_SOURCE_READ);
     if (len != PALMDB_HEADER_LEN) {
         mobi_buffer_free(buf);
         return MOBI_DATA_CORRUPT;
@@ -75,12 +75,12 @@ MOBI_RET mobi_load_pdbheader(MOBIData *m, FILE *file) {
  @param[in] file Filedescriptor to read from
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_load_reclist(MOBIData *m, FILE *file) {
+MOBI_RET mobi_load_reclist(MOBIData *m, MobiSourceCallback callback, void *user_data) {
     if (m == NULL) {
         debug_print("%s", "Mobi structure not initialized\n");
         return MOBI_INIT_FAILED;
     }
-    if (!file) {
+    if (callback == NULL || user_data == NULL) {
         debug_print("%s", "File not ready\n");
         return MOBI_FILE_NOT_FOUND;
     }
@@ -96,7 +96,8 @@ MOBI_RET mobi_load_reclist(MOBIData *m, FILE *file) {
             debug_print("%s\n", "Memory allocation failed");
             return MOBI_MALLOC_FAILED;
         }
-        const size_t len = fread(buf->data, 1, PALMDB_RECORD_INFO_SIZE, file);
+        const size_t len = callback(user_data, buf->data, 1, PALMDB_RECORD_INFO_SIZE,
+                                    MOBI_SOURCE_READ);
         if (len != PALMDB_RECORD_INFO_SIZE) {
             mobi_buffer_free(buf);
             return MOBI_DATA_CORRUPT;
@@ -114,7 +115,7 @@ MOBI_RET mobi_load_reclist(MOBIData *m, FILE *file) {
         curr->attributes = mobi_buffer_get8(buf);
         const uint8_t h = mobi_buffer_get8(buf);
         const uint16_t l = mobi_buffer_get16(buf);
-        curr->uid =  (uint32_t) h << 16 | l;
+        curr->uid = (uint32_t) h << 16 | l;
         curr->next = NULL;
         mobi_buffer_free(buf);
     }
@@ -128,7 +129,7 @@ MOBI_RET mobi_load_reclist(MOBIData *m, FILE *file) {
  @param[in] file Filedescriptor to read from
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_load_rec(MOBIData *m, FILE *file) {
+MOBI_RET mobi_load_rec(MOBIData *m, MobiSourceCallback callback, void *user_data) {
     MOBI_RET ret;
     if (m == NULL) {
         debug_print("%s", "Mobi structure not initialized\n");
@@ -142,23 +143,46 @@ MOBI_RET mobi_load_rec(MOBIData *m, FILE *file) {
             next = curr->next;
             size = next->offset - curr->offset;
         } else {
-            fseek(file, 0, SEEK_END);
-            long diff = ftell(file) - curr->offset;
-            if (diff <= 0) {
-                debug_print("Wrong record size: %li\n", diff);
+            size_t seek_ret = callback(user_data, NULL, 0, 0, MOBI_SOURCE_SEEK_END);
+            if (seek_ret != -1) {
+                //success.
+                size_t diff = callback(user_data, NULL, 0, 0, MOBI_SOURCE_TELL) - curr->offset;
+                if (diff <= 0) {
+                    debug_print("Wrong record size: %li\n", diff);
+                    return MOBI_DATA_CORRUPT;
+                }
+                size = (size_t) diff;
+                next = NULL;
+            } else {
+                //-1 : seek error.
                 return MOBI_DATA_CORRUPT;
             }
-            size = (size_t) diff;
-            next = NULL;
         }
 
         curr->size = size;
-        ret = mobi_load_recdata(curr, file);
-        if (ret  != MOBI_SUCCESS) {
-            debug_print("Error loading record uid %i data\n", curr->uid);
-            mobi_free_rec(m);
-            return ret;
+
+        curr->type = mobi_determine_resource_type_for_file(curr, callback, user_data);
+
+        //  T_UNKNOWN
+        //  T_HTML, /**< html */
+        //  T_CSS, /**< css */
+        //  T_OPF, /**< opf */
+        //  T_NCX, /**< ncx */
+
+        if (curr->type == T_UNKNOWN
+            || curr->type == T_HTML
+            || curr->type == T_CSS
+            || curr->type == T_OPF
+            || curr->type == T_NCX
+            || curr->type == T_BREAK) {
+            ret = mobi_load_recdata(curr, callback, user_data);
+            if (ret != MOBI_SUCCESS) {
+                debug_print("Error loading record uid %i data\n", curr->uid);
+                mobi_free_rec(m);
+                return ret;
+            }
         }
+
         curr = next;
     }
     return MOBI_SUCCESS;
@@ -171,9 +195,9 @@ MOBI_RET mobi_load_rec(MOBIData *m, FILE *file) {
  @param[in] file Filedescriptor to read from
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_load_recdata(MOBIPdbRecord *rec, FILE *file) {
-    const int ret = fseek(file, rec->offset, SEEK_SET);
-    if (ret != 0) {
+MOBI_RET mobi_load_recdata(MOBIPdbRecord *rec, MobiSourceCallback callback, void *user_data) {
+    const size_t ret = callback(user_data, NULL, rec->offset, 0, MOBI_SOURCE_SEEK_SET);
+    if (ret == -1) {
         debug_print("Record %i not found\n", rec->uid);
         return MOBI_DATA_CORRUPT;
     }
@@ -182,7 +206,7 @@ MOBI_RET mobi_load_recdata(MOBIPdbRecord *rec, FILE *file) {
         debug_print("%s", "Memory allocation for pdb record data failed\n");
         return MOBI_MALLOC_FAILED;
     }
-    const size_t len = fread(rec->data, 1, rec->size, file);
+    const size_t len = callback(user_data, rec->data, 1, rec->size, MOBI_SOURCE_READ);
     if (len < rec->size) {
         debug_print("Truncated data in record %i\n", rec->uid);
         return MOBI_DATA_CORRUPT;
@@ -251,7 +275,7 @@ MOBI_RET mobi_parse_extheader(MOBIData *m, MOBIBuffer *buf) {
         }
         mobi_buffer_getraw(curr->data, buf, curr->size);
         curr->next = NULL;
-    }    
+    }
     buf->maxlen = saved_maxlen;
     return MOBI_SUCCESS;
 }
@@ -297,8 +321,7 @@ MOBI_RET mobi_parse_mobiheader(MOBIData *m, MOBIBuffer *buf) {
             return MOBI_MALLOC_FAILED;
         }
         *m->mh->text_encoding = MOBI_CP1252;
-    }
-    else if (encoding == 65001) {
+    } else if (encoding == 65001) {
         m->mh->text_encoding = malloc(sizeof(MOBIEncoding));
         if (m->mh->text_encoding == NULL) {
             debug_print("%s", "Memory allocation for MOBI header failed\n");
@@ -447,7 +470,8 @@ MOBI_RET mobi_parse_record0(MOBIData *m, const size_t seqnumber) {
     if ((compression != MOBI_COMPRESSION_NONE &&
          compression != MOBI_COMPRESSION_PALMDOC &&
          compression != MOBI_COMPRESSION_HUFFCDIC)) {
-        debug_print("Wrong record0 header: %c%c%c%c\n", record0->data[0], record0->data[1], record0->data[2], record0->data[3]);
+        debug_print("Wrong record0 header: %c%c%c%c\n", record0->data[0], record0->data[1],
+                    record0->data[2], record0->data[3]);
         mobi_buffer_free_null(buf);
         free(m->rh);
         m->rh = NULL;
@@ -466,7 +490,7 @@ MOBI_RET mobi_parse_record0(MOBIData *m, const size_t seqnumber) {
             /* parse exth header if present */
             mobi_parse_extheader(m, buf);
         }
-    } 
+    }
     mobi_buffer_free_null(buf);
     return MOBI_SUCCESS;
 }
@@ -495,15 +519,15 @@ size_t mobi_get_record_extrasize(const MOBIPdbRecord *record, const uint16_t fla
             const uint32_t size = mobi_buffer_get_varlen_dec(buf, &len);
             /* skip data */
             /* TODO: read and store in record struct */
-            mobi_buffer_seek(buf, - (int)(size - len));
+            mobi_buffer_seek(buf, -(int) (size - len));
             extra_size += size;
         }
     }
     /* check bit 0 */
     if (flags & 1) {
-            const uint8_t b = mobi_buffer_get8(buf);
-            /* two first bits hold size */
-            extra_size += (b & 0x3) + 1;
+        const uint8_t b = mobi_buffer_get8(buf);
+        /* two first bits hold size */
+        extra_size += (b & 0x3) + 1;
     }
     mobi_buffer_free_null(buf);
     return extra_size;
@@ -534,7 +558,7 @@ size_t mobi_get_record_mb_extrasize(const MOBIPdbRecord *record, const uint16_t 
                 const uint32_t size = mobi_buffer_get_varlen_dec(buf, &len);
                 /* skip data */
                 /* TODO: read and store in record struct */
-                mobi_buffer_seek(buf, - (int)(size - len));
+                mobi_buffer_seek(buf, -(int) (size - len));
             }
         }
         /* read multibyte section */
@@ -592,8 +616,8 @@ MOBI_RET mobi_parse_huff(MOBIHuffCdic *huffcdic, const MOBIPdbRecord *record) {
     for (int i = 1; i < HUFF_CODETABLE_SIZE; i++) {
         const uint32_t mincode = mobi_buffer_get32(buf);
         const uint32_t maxcode = mobi_buffer_get32(buf);
-        huffcdic->mincode_table[i] =  mincode << (32 - i);
-        huffcdic->maxcode_table[i] =  ((maxcode + 1) << (32 - i)) - 1;
+        huffcdic->mincode_table[i] = mincode << (32 - i);
+        huffcdic->maxcode_table[i] = ((maxcode + 1) << (32 - i)) - 1;
     }
     mobi_buffer_free_null(buf);
     return MOBI_SUCCESS;
@@ -617,7 +641,8 @@ MOBI_RET mobi_parse_cdic(MOBIHuffCdic *huffcdic, const MOBIPdbRecord *record, co
     mobi_buffer_getstring(cdic_magic, buf, 4);
     const size_t header_length = mobi_buffer_get32(buf);
     if (strncmp(cdic_magic, CDIC_MAGIC, 4) != 0 || header_length < CDIC_HEADER_LEN) {
-        debug_print("CDIC wrong magic: %s or declared header length: %zu\n", cdic_magic, header_length);
+        debug_print("CDIC wrong magic: %s or declared header length: %zu\n", cdic_magic,
+                    header_length);
         mobi_buffer_free_null(buf);
         return MOBI_DATA_CORRUPT;
     }
@@ -626,12 +651,14 @@ MOBI_RET mobi_parse_cdic(MOBIHuffCdic *huffcdic, const MOBIPdbRecord *record, co
     size_t index_count = mobi_buffer_get32(buf);
     const size_t code_length = mobi_buffer_get32(buf);
     if (huffcdic->code_length && huffcdic->code_length != code_length) {
-        debug_print("CDIC different code length %zu in record %i, previous was %zu\n", huffcdic->code_length, record->uid, code_length);
+        debug_print("CDIC different code length %zu in record %i, previous was %zu\n",
+                    huffcdic->code_length, record->uid, code_length);
         mobi_buffer_free_null(buf);
         return MOBI_DATA_CORRUPT;
     }
     if (huffcdic->index_count && huffcdic->index_count != index_count) {
-        debug_print("CDIC different index count %zu in record %i, previous was %zu\n", huffcdic->index_count, record->uid, index_count);
+        debug_print("CDIC different index count %zu in record %i, previous was %zu\n",
+                    huffcdic->index_count, record->uid, index_count);
         mobi_buffer_free_null(buf);
         return MOBI_DATA_CORRUPT;
     }
@@ -753,7 +780,8 @@ MOBI_RET mobi_parse_huffdic(const MOBIData *m, MOBIHuffCdic *huffcdic) {
         curr = curr->next;
     }
     if (huffcdic->index_count != huffcdic->index_read) {
-        debug_print("CDIC: wrong read index count: %zu, total: %zu\n", huffcdic->index_read, huffcdic->index_count);
+        debug_print("CDIC: wrong read index count: %zu, total: %zu\n", huffcdic->index_read,
+                    huffcdic->index_count);
         return MOBI_DATA_CORRUPT;
     }
     return MOBI_SUCCESS;
@@ -792,7 +820,8 @@ MOBI_RET mobi_parse_fdst(const MOBIData *m, MOBIRawml *rawml) {
         section_count <= 1 ||
         section_count != *m->mh->fdst_section_count ||
         data_offset != 12) {
-        debug_print("FDST wrong magic: %s, sections count: %zu or data offset: %zu\n", fdst_magic, section_count, data_offset);
+        debug_print("FDST wrong magic: %s, sections count: %zu or data offset: %zu\n", fdst_magic,
+                    section_count, data_offset);
         mobi_buffer_free_null(buf);
         return MOBI_DATA_CORRUPT;
     }
@@ -808,7 +837,8 @@ MOBI_RET mobi_parse_fdst(const MOBIData *m, MOBIRawml *rawml) {
         return MOBI_MALLOC_FAILED;
     }
     rawml->fdst->fdst_section_count = section_count;
-    rawml->fdst->fdst_section_starts = malloc(sizeof(*rawml->fdst->fdst_section_starts) * section_count);
+    rawml->fdst->fdst_section_starts = malloc(
+            sizeof(*rawml->fdst->fdst_section_starts) * section_count);
     if (rawml->fdst->fdst_section_starts == NULL) {
         debug_print("%s\n", "Memory allocation failed");
         mobi_buffer_free_null(buf);
@@ -816,7 +846,8 @@ MOBI_RET mobi_parse_fdst(const MOBIData *m, MOBIRawml *rawml) {
         rawml->fdst = NULL;
         return MOBI_MALLOC_FAILED;
     }
-    rawml->fdst->fdst_section_ends = malloc(sizeof(*rawml->fdst->fdst_section_ends) * section_count);
+    rawml->fdst->fdst_section_ends = malloc(
+            sizeof(*rawml->fdst->fdst_section_ends) * section_count);
     if (rawml->fdst->fdst_section_ends == NULL) {
         debug_print("%s\n", "Memory allocation failed");
         mobi_buffer_free_null(buf);
@@ -829,7 +860,8 @@ MOBI_RET mobi_parse_fdst(const MOBIData *m, MOBIRawml *rawml) {
     while (i < section_count) {
         rawml->fdst->fdst_section_starts[i] = mobi_buffer_get32(buf);
         rawml->fdst->fdst_section_ends[i] = mobi_buffer_get32(buf);
-        debug_print("FDST[%zu]:\t%i\t%i\n", i, rawml->fdst->fdst_section_starts[i], rawml->fdst->fdst_section_ends[i]);
+        debug_print("FDST[%zu]:\t%i\t%i\n", i, rawml->fdst->fdst_section_starts[i],
+                    rawml->fdst->fdst_section_ends[i]);
         i++;
     }
     mobi_buffer_free_null(buf);
@@ -843,13 +875,13 @@ MOBI_RET mobi_parse_fdst(const MOBIData *m, MOBIRawml *rawml) {
  @param[in] file File descriptor to read from
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_load_file(MOBIData *m, FILE *file) {
+MOBI_RET mobi_load_file(MOBIData *m, MobiSourceCallback callback, void *user_data) {
     MOBI_RET ret;
     if (m == NULL) {
         debug_print("%s", "Mobi structure not initialized\n");
         return MOBI_INIT_FAILED;
     }
-    ret = mobi_load_pdbheader(m, file);
+    ret = mobi_load_pdbheader(m, callback, user_data);
     if (ret != MOBI_SUCCESS) {
         return ret;
     }
@@ -861,11 +893,11 @@ MOBI_RET mobi_load_file(MOBIData *m, FILE *file) {
         debug_print("%s", "No records found\n");
         return MOBI_DATA_CORRUPT;
     }
-    ret = mobi_load_reclist(m, file);
+    ret = mobi_load_reclist(m, callback, user_data);
     if (ret != MOBI_SUCCESS) {
         return ret;
     }
-    ret = mobi_load_rec(m, file);
+    ret = mobi_load_rec(m, callback, user_data);
     if (ret != MOBI_SUCCESS) {
         return ret;
     }
@@ -880,7 +912,7 @@ MOBI_RET mobi_load_file(MOBIData *m, FILE *file) {
     }
     /* if EXTH is loaded parse KF8 record0 for hybrid KF7/KF8 file */
     if (m->eh) {
-        const size_t boundary_rec_number = mobi_get_kf8boundary_seqnumber(m);
+        const size_t boundary_rec_number = mobi_get_kf8boundary_seqnumber(m, callback, user_data);
         if (boundary_rec_number != MOBI_NOTSET && boundary_rec_number < UINT32_MAX) {
             /* it is a hybrid KF7/KF8 file */
             m->kf8_boundary_offset = (uint32_t) boundary_rec_number;
@@ -903,22 +935,4 @@ MOBI_RET mobi_load_file(MOBIData *m, FILE *file) {
         }
     }
     return MOBI_SUCCESS;
-}
-
-/**
- @brief Read MOBI document from a path into MOBIData structure
- 
- @param[in,out] m MOBIData structure to be filled with read data
- @param[in] path Path to a MOBI document on disk (eg. /home/me/test.mobi)
- @return MOBI_RET status code (on success MOBI_SUCCESS)
- */
-MOBI_RET mobi_load_filename(MOBIData *m, const char *path) {
-    FILE *file = fopen(path, "rb");
-    if (file == NULL) {
-        debug_print("%s", "File not found\n");
-        return MOBI_FILE_NOT_FOUND;
-    }
-    const MOBI_RET ret = mobi_load_file(m, file);
-    fclose(file);
-    return ret;
 }

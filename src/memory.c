@@ -250,6 +250,9 @@ MOBIRawml * mobi_init_rawml(const MOBIData *m) {
     rawml->flow = NULL;
     rawml->markup = NULL;
     rawml->resources = NULL;
+
+    rawml->rec_index_list = NULL;
+    rawml->child_list = NULL;
     return rawml;
 }
 
@@ -410,6 +413,69 @@ void mobi_free_font_data(MOBIPart *part) {
     }
 }
 
+void mobi_free_rec_index_list(MOBIRecIndexList *list) {
+    if (list == NULL){
+        return;
+    }
+    if (list->rec_list != NULL){
+        free(list->rec_list);
+        list->rec_list = NULL;
+    }
+    free(list);
+    list = NULL;
+}
+
+MOBIRecIndexList *mobi_init_rec_index_list() {
+    MOBIRecIndexList *list = malloc(sizeof(MOBIRecIndexList));
+    if (list == NULL) {
+        return NULL;
+    }
+    list->size = 0;
+    list->rec_list = NULL;
+    return list;
+}
+
+MOBIChildList *mobi_init_child_list() {
+    MOBIChildList *list = malloc(sizeof(MOBIChildList));
+    if (list == NULL) {
+        return NULL;
+    }
+    list->size = 0;
+    list->list = NULL;
+    return list;
+}
+
+MOBIChild *mobi_init_child() {
+    MOBIChild *child = malloc(sizeof(MOBIChild));
+    if (child == NULL) {
+        return NULL;
+    }
+    child->name = NULL;
+    child->index = 0;
+    return child;
+}
+
+void mobi_free_child_list(MOBIChildList *child_list) {
+    if (child_list == NULL) {
+        return;
+    }
+    if (child_list->list != NULL) {
+        MOBIChild *child;
+        for (size_t i = 0; i < child_list->size; i++) {
+            child = child_list->list[i];
+            if (child != NULL) {
+                free(child->name);
+                free(child);
+                child = NULL;
+            }
+        }
+        free(child_list->list);
+        child_list->list = NULL;
+    }
+    free(child_list);
+    child_list = NULL;
+}
+
 /**
  @brief Free MOBIRawml structure allocated by mobi_init_rawml()
  
@@ -430,13 +496,15 @@ void mobi_free_rawml(MOBIRawml *rawml) {
     mobi_free_indx(rawml->orth);
     mobi_free_indx(rawml->infl);
     mobi_free_part(rawml->flow, true);
-    mobi_free_part(rawml->markup,true);
+    mobi_free_part(rawml->markup, true);
     /* do not free resources data, these are links to records data */
     /* only free opf and ncx data */
     mobi_free_opf_data(rawml->resources);
     /* and free decoded fonts data */
     mobi_free_font_data(rawml->resources);
     mobi_free_part(rawml->resources, false);
+    mobi_free_rec_index_list(rawml->rec_index_list);
+    mobi_free_child_list(rawml->child_list);
     free(rawml);
     rawml = NULL;
 }

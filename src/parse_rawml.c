@@ -23,6 +23,7 @@
 #include "structure.h"
 #include "index.h"
 #include "debug.h"
+
 #if defined(__BIONIC__) && !defined(SIZE_MAX)
 #include <limits.h> /* for SIZE_MAX */
 #endif
@@ -35,8 +36,9 @@
  @param[in] pos_off Y value of off:y
  @return Offset in rawml buffer on success, SIZE_MAX otherwise
  */
-size_t mobi_get_rawlink_location(const MOBIRawml *rawml, const uint32_t pos_fid, const uint32_t pos_off) {
-    if (!rawml || !rawml->frag || !rawml->frag->entries ) {
+size_t
+mobi_get_rawlink_location(const MOBIRawml *rawml, const uint32_t pos_fid, const uint32_t pos_off) {
+    if (!rawml || !rawml->frag || !rawml->frag->entries) {
         debug_print("%s", "Initialization failed\n");
         return SIZE_MAX;
     }
@@ -60,7 +62,8 @@ size_t mobi_get_rawlink_location(const MOBIRawml *rawml, const uint32_t pos_fid,
  @param[in] data_end End of the memory area to search in
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_search_links_kf7(MOBIResult *result, const unsigned char *data_start, const unsigned char *data_end) {
+MOBI_RET mobi_search_links_kf7(MOBIResult *result, const unsigned char *data_start,
+                               const unsigned char *data_end) {
     if (!result) {
         debug_print("Result structure is null%s", "\n");
         return MOBI_PARAM_ERR;
@@ -75,7 +78,7 @@ MOBI_RET mobi_search_links_kf7(MOBIResult *result, const unsigned char *data_sta
     const char *needle2 = "recindex=";
     const size_t needle1_length = strlen(needle1);
     const size_t needle2_length = strlen(needle2);
-    const size_t needle_length = max(needle1_length,needle2_length);
+    const size_t needle_length = max(needle1_length, needle2_length);
     if (data_start + needle_length > data_end) {
         return MOBI_SUCCESS;
     }
@@ -90,30 +93,32 @@ MOBI_RET mobi_search_links_kf7(MOBIResult *result, const unsigned char *data_sta
         if (data + needle_length <= data_end &&
             (memcmp(data, needle1, needle1_length) == 0 ||
              memcmp(data, needle2, needle2_length) == 0)) {
-                /* found match */
-                if (last_border != tag_open) {
-                    /* opening char not found, not an attribute */
-                    data += needle_length;
-                    continue;
-                }
-                /* go to attribute  beginning */
-                while (data >= data_start && !isspace(*data) && *data != tag_open) {
-                    data--;
-                }
-                result->start = ++data;
-                /* now go forward */
-                int i = 0;
-                while (data <= data_end && !isspace(*data) && *data != tag_close && i < MOBI_ATTRVALUE_MAXSIZE) {
-                    result->value[i++] = (char) *data++;
-                }
-                /* self closing tag '/>' */
-                if (data <= data_end && *(data - 1) == '/' && *data == '>') {
-                    --data; --i;
-                }
-                result->end = data;
-                result->value[i] = '\0';
-                return MOBI_SUCCESS;
+            /* found match */
+            if (last_border != tag_open) {
+                /* opening char not found, not an attribute */
+                data += needle_length;
+                continue;
             }
+            /* go to attribute  beginning */
+            while (data >= data_start && !isspace(*data) && *data != tag_open) {
+                data--;
+            }
+            result->start = ++data;
+            /* now go forward */
+            int i = 0;
+            while (data <= data_end && !isspace(*data) && *data != tag_close &&
+                   i < MOBI_ATTRVALUE_MAXSIZE) {
+                result->value[i++] = (char) *data++;
+            }
+            /* self closing tag '/>' */
+            if (data <= data_end && *(data - 1) == '/' && *data == '>') {
+                --data;
+                --i;
+            }
+            result->end = data;
+            result->value[i] = '\0';
+            return MOBI_SUCCESS;
+        }
         data++;
     }
     return MOBI_SUCCESS;
@@ -129,7 +134,9 @@ MOBI_RET mobi_search_links_kf7(MOBIResult *result, const unsigned char *data_sta
  @param[in] needle String to find (len <= MOBI_ATTRNAME_MAXSIZE)
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_find_attrvalue(MOBIResult *result, const unsigned char *data_start, const unsigned char *data_end, const MOBIFiletype type, const char *needle) {
+MOBI_RET mobi_find_attrvalue(MOBIResult *result, const unsigned char *data_start,
+                             const unsigned char *data_end, const MOBIFiletype type,
+                             const char *needle) {
     if (!result) {
         debug_print("Result structure is null%s", "\n");
         return MOBI_PARAM_ERR;
@@ -171,19 +178,22 @@ MOBI_RET mobi_find_attrvalue(MOBIResult *result, const unsigned char *data_start
                 continue;
             }
             /* go to attribute value beginning */
-            while (data >= data_start && !isspace(*data) && *data != tag_open && *data != '=' && *data != '(') {
+            while (data >= data_start && !isspace(*data) && *data != tag_open && *data != '=' &&
+                   *data != '(') {
                 data--;
             }
             result->is_url = (*data == '(');
             result->start = ++data;
             /* now go forward */
             int i = 0;
-            while (data <= data_end && !isspace(*data) && *data != tag_close && *data != ')' && i < MOBI_ATTRVALUE_MAXSIZE) {
+            while (data <= data_end && !isspace(*data) && *data != tag_close && *data != ')' &&
+                   i < MOBI_ATTRVALUE_MAXSIZE) {
                 result->value[i++] = (char) *data++;
             }
             /* self closing tag '/>' */
             if (data <= data_end && *(data - 1) == '/' && *data == '>') {
-                --data; --i;
+                --data;
+                --i;
             }
             result->end = data;
             result->value[i] = '\0';
@@ -203,7 +213,8 @@ MOBI_RET mobi_find_attrvalue(MOBIResult *result, const unsigned char *data_start
  @param[in] attrname String to find (len < MOBI_ATTRNAME_MAXSIZE)
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_find_attrname(MOBIResult *result, const unsigned char *data_start, const unsigned char *data_end, const char *attrname) {
+MOBI_RET mobi_find_attrname(MOBIResult *result, const unsigned char *data_start,
+                            const unsigned char *data_end, const char *attrname) {
     if (!result) {
         debug_print("Result structure is null%s", "\n");
         return MOBI_PARAM_ERR;
@@ -278,7 +289,8 @@ MOBI_RET mobi_find_attrname(MOBIResult *result, const unsigned char *data_start,
  @param[in] type Type of data (T_HTML or T_CSS)
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_search_links_kf8(MOBIResult *result, const unsigned char *data_start, const unsigned char *data_end, const MOBIFiletype type) {
+MOBI_RET mobi_search_links_kf8(MOBIResult *result, const unsigned char *data_start,
+                               const unsigned char *data_end, const MOBIFiletype type) {
     return mobi_find_attrvalue(result, data_start, data_end, type, "kindle:");
 }
 
@@ -292,7 +304,8 @@ MOBI_RET mobi_search_links_kf8(MOBIResult *result, const unsigned char *data_sta
  @param[in] only_quoted Require the value to be quoted if true, allow no quotes (eg. filepos=00001) if false
  @return Offset from the beginning of the data, SIZE_MAX if not found
  */
-size_t mobi_get_attribute_value(char *value, const unsigned char *data, const size_t size, const char *attribute, bool only_quoted) {
+size_t mobi_get_attribute_value(char *value, const unsigned char *data, const size_t size,
+                                const char *attribute, bool only_quoted) {
     /* FIXME: this function could be replaced by mobi_find_attrvalue()? */
     if (!data) {
         debug_print("Data is null%s", "\n");
@@ -349,7 +362,8 @@ size_t mobi_get_attribute_value(char *value, const unsigned char *data, const si
                 length--;
             }
             size_t j;
-            for (j = 0; j < MOBI_ATTRVALUE_MAXSIZE && length && *data != separator && *data != '>'; j++) {
+            for (j = 0;
+                 j < MOBI_ATTRVALUE_MAXSIZE && length && *data != separator && *data != '>'; j++) {
                 *value++ = (char) *data++;
                 length--;
             }
@@ -404,7 +418,8 @@ size_t mobi_get_aid_offset(const MOBIPart *html, const char *aid) {
  @param[in] pos_off X value of pos:off:x
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_get_offset_by_posoff(uint32_t *file_number, size_t *offset, const MOBIRawml *rawml, const size_t pos_fid, const size_t pos_off) {
+MOBI_RET mobi_get_offset_by_posoff(uint32_t *file_number, size_t *offset, const MOBIRawml *rawml,
+                                   const size_t pos_fid, const size_t pos_off) {
     if (!rawml || !rawml->frag || !rawml->frag->entries ||
         !rawml->skel || !rawml->skel->entries) {
         debug_print("%s", "Initialization failed\n");
@@ -425,7 +440,6 @@ MOBI_RET mobi_get_offset_by_posoff(uint32_t *file_number, size_t *offset, const 
     if (file_nr >= rawml->skel->entries_count) {
         debug_print("Entry for skeleton part no %u doesn't exist\n", file_nr);
         return MOBI_DATA_CORRUPT;
-        
     }
     const MOBIIndexEntry skel_entry = rawml->skel->entries[file_nr];
     uint32_t skel_position;
@@ -459,7 +473,7 @@ MOBI_RET mobi_get_aid_by_offset(char *aid, const MOBIPart *html, const size_t of
     const unsigned char *data = html->data;
     data += offset;
     size_t length = html->size - offset;
-    
+
     size_t off = mobi_get_attribute_value(aid, data, length, "aid", true);
     if (off == SIZE_MAX) {
         return MOBI_DATA_CORRUPT;
@@ -476,7 +490,8 @@ MOBI_RET mobi_get_aid_by_offset(char *aid, const MOBIPart *html, const size_t of
  @param[in,out] pref_attr Preferred attribute to link to (id or name)
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_get_id_by_offset(char *id, const MOBIPart *html, const size_t offset, MOBIAttrType *pref_attr) {
+MOBI_RET mobi_get_id_by_offset(char *id, const MOBIPart *html, const size_t offset,
+                               MOBIAttrType *pref_attr) {
     if (!id || !html) {
         debug_print("Parameter error (id (%p), html (%p)\n", (void *) id, (void *) html);
         return MOBI_PARAM_ERR;
@@ -488,9 +503,9 @@ MOBI_RET mobi_get_id_by_offset(char *id, const MOBIPart *html, const size_t offs
     const unsigned char *data = html->data;
     data += offset;
     size_t length = html->size - offset;
-    static const char * attributes[] = {
-        [ATTR_ID] = "id",
-        [ATTR_NAME] = "name",
+    static const char *attributes[] = {
+            [ATTR_ID] = "id",
+            [ATTR_NAME] = "name",
     };
     size_t off = mobi_get_attribute_value(id, data, length, attributes[*pref_attr], true);
     if (off == SIZE_MAX) {
@@ -517,7 +532,8 @@ MOBI_RET mobi_get_id_by_offset(char *id, const MOBIPart *html, const size_t offs
  @param[in] pos_off Y value of off:y
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_get_aid_by_posoff(uint32_t *file_number, char *aid, const MOBIRawml *rawml, const size_t pos_fid, const size_t pos_off) {
+MOBI_RET mobi_get_aid_by_posoff(uint32_t *file_number, char *aid, const MOBIRawml *rawml,
+                                const size_t pos_fid, const size_t pos_off) {
     size_t offset;
     MOBI_RET ret = mobi_get_offset_by_posoff(file_number, &offset, rawml, pos_fid, pos_off);
     if (ret != MOBI_SUCCESS) {
@@ -545,7 +561,9 @@ MOBI_RET mobi_get_aid_by_posoff(uint32_t *file_number, char *aid, const MOBIRawm
  @param[in,out] pref_attr Attribute to link to
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_get_id_by_posoff(uint32_t *file_number, char *id, const MOBIRawml *rawml, const size_t pos_fid, const size_t pos_off, MOBIAttrType *pref_attr) {
+MOBI_RET
+mobi_get_id_by_posoff(uint32_t *file_number, char *id, const MOBIRawml *rawml, const size_t pos_fid,
+                      const size_t pos_off, MOBIAttrType *pref_attr) {
     size_t offset;
     MOBI_RET ret = mobi_get_offset_by_posoff(file_number, &offset, rawml, pos_fid, pos_off);
     if (ret != MOBI_SUCCESS) {
@@ -577,7 +595,8 @@ MOBI_RET mobi_reconstruct_resources(const MOBIData *m, MOBIRawml *rawml) {
     }
     const MOBIPdbRecord *curr_record = mobi_get_record_by_seqnumber(m, first_res_seqnumber);
     if (curr_record == NULL) {
-        debug_print("First resource record not found at %zu, skipping resources\n", first_res_seqnumber);
+        debug_print("First resource record not found at %zu, skipping resources\n",
+                    first_res_seqnumber);
         return MOBI_SUCCESS;
     }
     size_t i = 0;
@@ -592,7 +611,7 @@ MOBI_RET mobi_reconstruct_resources(const MOBIData *m, MOBIRawml *rawml) {
         if (filetype == T_BREAK) {
             break;
         }
-        
+
         MOBIPart *curr_part = calloc(1, sizeof(MOBIPart));;
         if (curr_part == NULL) {
             debug_print("%s\n", "Memory allocation for flow part failed");
@@ -602,7 +621,7 @@ MOBI_RET mobi_reconstruct_resources(const MOBIData *m, MOBIRawml *rawml) {
         curr_part->size = curr_record->size;
         curr_part->uid = i++;
         curr_part->next = NULL;
-        
+
         MOBI_RET ret = MOBI_SUCCESS;
         if (filetype == T_FONT) {
             ret = mobi_add_font_resource(curr_part);
@@ -622,9 +641,9 @@ MOBI_RET mobi_reconstruct_resources(const MOBIData *m, MOBIRawml *rawml) {
         } else {
             curr_part->type = filetype;
         }
-        
+
         curr_record = curr_record->next;
-        
+
         if (ret != MOBI_SUCCESS) {
             free(curr_part);
             curr_part = NULL;
@@ -650,7 +669,7 @@ MOBI_RET mobi_reconstruct_resources(const MOBIData *m, MOBIRawml *rawml) {
  */
 MOBI_RET mobi_process_replica(unsigned char *pdf, const char *text, size_t *length) {
     MOBI_RET ret = MOBI_SUCCESS;
-    MOBIBuffer *buf = mobi_buffer_init_null((unsigned char*) text, *length);
+    MOBIBuffer *buf = mobi_buffer_init_null((unsigned char *) text, *length);
     if (buf == NULL) {
         debug_print("%s\n", "Memory allocation failed");
         return MOBI_MALLOC_FAILED;
@@ -853,9 +872,10 @@ MOBI_RET mobi_reconstruct_parts(MOBIRawml *rawml) {
             mobi_buffer_free_null(buf);
             return MOBI_DATA_CORRUPT;
         }
-        debug_print("%zu\t%s\t%i\t%i\t%i\n", i, entry->label, fragments_count, skel_position, skel_length);
+        debug_print("%zu\t%s\t%i\t%i\t%i\n", i, entry->label, fragments_count, skel_position,
+                    skel_length);
         mobi_buffer_setpos(buf, skel_position);
-        
+
         unsigned char *frag_buffer = mobi_buffer_getpointer(buf, skel_length);
         if (frag_buffer == NULL) {
             debug_print("%s\n", "Fragment data beyond buffer");
@@ -868,7 +888,8 @@ MOBI_RET mobi_reconstruct_parts(MOBIRawml *rawml) {
             entry = &rawml->frag->entries[j];
             uint32_t insert_position = (uint32_t) strtoul(entry->label, NULL, 10);
             if (insert_position < curr_position) {
-                debug_print("Insert position (%u) before part start (%zu)\n", insert_position, curr_position);
+                debug_print("Insert position (%u) before part start (%zu)\n", insert_position,
+                            curr_position);
                 mobi_buffer_free_null(buf);
                 mobi_list_del_all(first_fragment);
                 return MOBI_DATA_CORRUPT;
@@ -927,15 +948,16 @@ MOBI_RET mobi_reconstruct_parts(MOBIRawml *rawml) {
             debug_print("posfid[%zu]\t%i\t%i\t%s\t%i\t%i\t%i\t%i\n", j, insert_position, cncx_offset, aid_text, file_number, seq_number, frag_position, frag_length);
             free(aid_text);
 #endif
-            
+
             insert_position -= curr_position;
             if (skel_length < insert_position) {
-                debug_print("Insert position (%u) after part end (%u)\n", insert_position, skel_length);
+                debug_print("Insert position (%u) after part end (%u)\n", insert_position,
+                            skel_length);
                 /* FIXME: shouldn't the fragment be ignored? */
                 /* For now insert it at the end. */
                 insert_position = skel_length;
             }
-            
+
             frag_buffer = mobi_buffer_getpointer(buf, frag_length);
             if (frag_buffer == NULL) {
                 debug_print("%s\n", "Fragment data beyond buffer");
@@ -944,7 +966,8 @@ MOBI_RET mobi_reconstruct_parts(MOBIRawml *rawml) {
                 return MOBI_DATA_CORRUPT;
             }
 
-            ret = mobi_list_insert(&current_fragment, insert_position, frag_buffer, frag_length, false, insert_position);
+            ret = mobi_list_insert(&current_fragment, insert_position, frag_buffer, frag_length,
+                                   false, insert_position);
             if (ret == MOBI_SUCCESS) {
                 skel_length += frag_length;
             } else if (ret != MOBI_DATA_CORRUPT) {
@@ -954,7 +977,6 @@ MOBI_RET mobi_reconstruct_parts(MOBIRawml *rawml) {
                 return ret;
             }
             j++;
-            
         }
         char *skel_text = malloc(skel_length);
         if (skel_text == NULL) {
@@ -1074,7 +1096,8 @@ MOBI_RET mobi_get_ncx_filepos_array(MOBIArray *links, const MOBIRawml *rawml) {
  @param[in,out] pref_attr Preferred attribute to link to (id or name)
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_posfid_to_link(char *link, const MOBIRawml *rawml, const char *value, MOBIAttrType *pref_attr) {
+MOBI_RET mobi_posfid_to_link(char *link, const MOBIRawml *rawml, const char *value,
+                             MOBIAttrType *pref_attr) {
     /* "kindle:pos:fid:0000:off:0000000000" */
     /* extract fid and off */
     if (strlen(value) < (sizeof("kindle:pos:fid:0000:off:0000000000") - 1)) {
@@ -1095,7 +1118,7 @@ MOBI_RET mobi_posfid_to_link(char *link, const MOBIRawml *rawml, const char *val
     value += (sizeof("0001:off:") - 1);
     strncpy(str_off, value, 10);
     str_off[10] = '\0';
-    
+
     /* get file number and id value */
     uint32_t pos_off;
     uint32_t pos_fid;
@@ -1120,7 +1143,7 @@ MOBI_RET mobi_posfid_to_link(char *link, const MOBIRawml *rawml, const char *val
             debug_print("Skipping truncated link: %s\n", link);
             *link = '\0';
             return MOBI_SUCCESS;
-       }
+        }
     } else {
         snprintf(link, MOBI_ATTRVALUE_MAXSIZE + 1, "\"part%05u.html\"", part_id);
     }
@@ -1150,7 +1173,7 @@ MOBI_RET mobi_flow_to_link(char *link, const MOBIRawml *rawml, const char *value
     char str_fid[4 + 1];
     strncpy(str_fid, value, 4);
     str_fid[4] = '\0';
-    
+
     MOBIPart *flow = mobi_get_flow_by_fid(rawml, str_fid);
     if (flow == NULL) {
         debug_print("Skipping broken link (missing resource): kindle:flow:%s\n", value);
@@ -1185,7 +1208,7 @@ MOBI_RET mobi_embed_to_link(char *link, const MOBIRawml *rawml, const char *valu
     char str_fid[4 + 1];
     strncpy(str_fid, value, 4);
     str_fid[4] = '\0';
-    
+
     /* get file number */
     uint32_t part_id;
     MOBI_RET ret = mobi_base32_decode(&part_id, str_fid);
@@ -1213,7 +1236,7 @@ MOBI_RET mobi_embed_to_link(char *link, const MOBIRawml *rawml, const char *valu
  */
 MOBI_RET mobi_reconstruct_links_kf8(const MOBIRawml *rawml) {
     MOBIResult result;
-    
+
     typedef struct NEWData {
         size_t part_group;
         size_t part_uid;
@@ -1221,12 +1244,12 @@ MOBI_RET mobi_reconstruct_links_kf8(const MOBIRawml *rawml) {
         size_t size;
         struct NEWData *next;
     } NEWData;
-    
+
     NEWData *partdata = NULL;
     NEWData *curdata = NULL;
     MOBIPart *parts[] = {
-        rawml->markup, /* html files */
-        rawml->flow->next /* css, skip first unparsed html part */
+            rawml->markup, /* html files */
+            rawml->flow->next /* css, skip first unparsed html part */
     };
     size_t i;
     for (i = 0; i < 2; i++) {
@@ -1287,7 +1310,8 @@ MOBI_RET mobi_reconstruct_links_kf8(const MOBIRawml *rawml) {
                 }
                 if (target && *link != '\0') {
                     /* first chunk */
-                    curr = mobi_list_add(curr, (size_t) (data_in - part->data), data_in, size, false);
+                    curr = mobi_list_add(curr, (size_t) (data_in - part->data), data_in, size,
+                                         false);
                     if (curr == NULL) {
                         mobi_list_del_all(first);
                         debug_print("%s\n", "Memory allocation failed");
@@ -1379,14 +1403,16 @@ MOBI_RET mobi_reconstruct_links_kf8(const MOBIRawml *rawml) {
  @param[in] orth_entry Orth index entry
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_reconstruct_infl(char *outstring, const MOBIIndx *infl, const MOBIIndexEntry *orth_entry) {
+MOBI_RET
+mobi_reconstruct_infl(char *outstring, const MOBIIndx *infl, const MOBIIndexEntry *orth_entry) {
     const char *label = orth_entry->label;
     uint32_t *infl_groups = NULL;
-    size_t infl_count = mobi_get_indxentry_tagarray(&infl_groups, orth_entry, INDX_TAGARR_ORTH_INFL);
-    
+    size_t infl_count = mobi_get_indxentry_tagarray(&infl_groups, orth_entry,
+                                                    INDX_TAGARR_ORTH_INFL);
+
     if (infl_count == 0 || !infl_groups) {
         return MOBI_SUCCESS;
-    }    
+    }
     const char *start_tag = "<idx:infl>";
     const char *end_tag = "</idx:infl>";
     const char *iform_tag = "<idx:iform%s value=\"%s\"/>";
@@ -1411,9 +1437,11 @@ MOBI_RET mobi_reconstruct_infl(char *outstring, const MOBIIndx *infl, const MOBI
             return MOBI_DATA_CORRUPT;
         }
         uint32_t *groups;
-        size_t group_cnt = mobi_get_indxentry_tagarray(&groups, &infl->entries[offset], INDX_TAGARR_INFL_GROUPS);
+        size_t group_cnt = mobi_get_indxentry_tagarray(&groups, &infl->entries[offset],
+                                                       INDX_TAGARR_INFL_GROUPS);
         uint32_t *parts;
-        size_t part_cnt = mobi_get_indxentry_tagarray(&parts, &infl->entries[offset], INDX_TAGARR_INFL_PARTS_V2);
+        size_t part_cnt = mobi_get_indxentry_tagarray(&parts, &infl->entries[offset],
+                                                      INDX_TAGARR_INFL_PARTS_V2);
         if (group_cnt != part_cnt) {
             return MOBI_DATA_CORRUPT;
         }
@@ -1428,7 +1456,7 @@ MOBI_RET mobi_reconstruct_infl(char *outstring, const MOBIIndx *infl, const MOBI
                 snprintf(name_attr, INDX_INFLBUF_SIZEMAX, " name=\"%s\"", group_name);
             }
             free(group_name);
-            
+
             unsigned char decoded[INDX_INFLBUF_SIZEMAX + 1];
             memset(decoded, 0, INDX_INFLBUF_SIZEMAX + 1);
             if (parts[j] >= infl->entries_count) {
@@ -1476,7 +1504,8 @@ MOBI_RET mobi_reconstruct_infl(char *outstring, const MOBIIndx *infl, const MOBI
  @param[in] orth_entry Orth index entry
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_reconstruct_infl_v1(char *outstring, MOBITrie * const infl_tree, const MOBIIndexEntry *orth_entry) {
+MOBI_RET mobi_reconstruct_infl_v1(char *outstring, MOBITrie *const infl_tree,
+                                  const MOBIIndexEntry *orth_entry) {
     const char *label = orth_entry->label;
     const size_t label_length = strlen(label);
     if (label_length > INDX_INFLBUF_SIZEMAX) {
@@ -1485,11 +1514,11 @@ MOBI_RET mobi_reconstruct_infl_v1(char *outstring, MOBITrie * const infl_tree, c
     }
     char *infl_strings[INDX_INFLSTRINGS_MAX];
     size_t infl_count = mobi_trie_get_inflgroups(infl_strings, infl_tree, label);
-    
+
     if (infl_count == 0) {
         return MOBI_SUCCESS;
     }
-    
+
     const char *start_tag = "<idx:infl>";
     const char *end_tag = "</idx:infl>";
     const char *iform_tag = "<idx:iform value=\"%s\"/>";
@@ -1542,7 +1571,8 @@ MOBI_RET mobi_reconstruct_orth(const MOBIRawml *rawml, MOBIFragment *first, size
     if (is_infl_v2 == false) {
         is_infl_v1 = mobi_indx_has_tag(rawml->infl, INDX_TAGARR_INFL_PARTS_V1);
     }
-    debug_print("Reconstructing orth index %s\n", (is_infl_v1)?"(infl v1)":(is_infl_v2)?"(infl v2)":"");
+    debug_print("Reconstructing orth index %s\n",
+                (is_infl_v1) ? "(infl v1)" : (is_infl_v2) ? "(infl v2)" : "");
     if (is_infl_v1) {
         size_t total = rawml->infl->entries_count;
         size_t j = 0;
@@ -1555,7 +1585,7 @@ MOBI_RET mobi_reconstruct_orth(const MOBIRawml *rawml, MOBIFragment *first, size
             }
         }
     }
-    
+
     MOBIFragment *curr = first;
     size_t i = 0;
     const size_t count = rawml->orth->entries_count;
@@ -1570,7 +1600,8 @@ MOBI_RET mobi_reconstruct_orth(const MOBIRawml *rawml, MOBIFragment *first, size
         const MOBIIndexEntry *orth_entry = &rawml->orth->entries[i];
         const char *label = orth_entry->label;
         uint32_t entry_startpos;
-        MOBI_RET ret = mobi_get_indxentry_tagvalue(&entry_startpos, orth_entry, INDX_TAG_ORTH_POSITION);
+        MOBI_RET ret = mobi_get_indxentry_tagvalue(&entry_startpos, orth_entry,
+                                                   INDX_TAG_ORTH_POSITION);
         if (ret != MOBI_SUCCESS) {
             i++;
             continue;
@@ -1608,7 +1639,7 @@ MOBI_RET mobi_reconstruct_orth(const MOBIRawml *rawml, MOBIFragment *first, size
                 return ret;
             }
             entry_length += strlen(infl_tag);
-            
+
             entry_text = malloc(entry_length + 1);
             if (entry_text == NULL) {
                 debug_print("%s\n", "Memory allocation failed");
@@ -1627,7 +1658,7 @@ MOBI_RET mobi_reconstruct_orth(const MOBIRawml *rawml, MOBIFragment *first, size
             }
             snprintf(entry_text, entry_length + 1, start_tag, label, "");
         }
-        
+
         if (entry_startpos < prev_startpos) {
             curr = first;
         }
@@ -1718,7 +1749,7 @@ MOBI_RET mobi_reconstruct_links_kf7(const MOBIRawml *rawml) {
                 /* filepos=0000000000 */
                 /* replace link with href="#0000000000" */
                 target = strtoul(value, NULL, 10);
-                snprintf(link, MOBI_ATTRVALUE_MAXSIZE + 1, "href=\"#%010u\"", (uint32_t)target);
+                snprintf(link, MOBI_ATTRVALUE_MAXSIZE + 1, "href=\"#%010u\"", (uint32_t) target);
                 break;
             case 'h':
             case 'l':
@@ -1733,13 +1764,14 @@ MOBI_RET mobi_reconstruct_links_kf7(const MOBIRawml *rawml) {
                 }
                 MOBIFiletype filetype = mobi_get_resourcetype_by_uid(rawml, target);
                 MOBIFileMeta filemeta = mobi_get_filemeta_by_type(filetype);
-                snprintf(link, MOBI_ATTRVALUE_MAXSIZE + 1, "src=\"resource%05u.%s\"", (uint32_t) target, filemeta.extension);
+                snprintf(link, MOBI_ATTRVALUE_MAXSIZE + 1, "src=\"resource%05u.%s\"",
+                         (uint32_t) target, filemeta.extension);
                 break;
             default:
                 debug_print("Unknown link target: %s\n", attribute);
                 continue;
         }
-        
+
         /* first chunk */
         if (data_cur < data_in) {
             mobi_list_del_all(first);
@@ -1883,10 +1915,10 @@ MOBI_RET mobi_reconstruct_links(const MOBIRawml *rawml) {
  @param[in,out] cb Callback function
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_iterate_txtparts(MOBIRawml *rawml, MOBI_RET (*cb) (MOBIPart *)) {
+MOBI_RET mobi_iterate_txtparts(MOBIRawml *rawml, MOBI_RET (*cb)(MOBIPart *)) {
     MOBIPart *parts[] = {
-        rawml->markup, /* html files */
-        rawml->flow->next /* css, skip first unparsed html part */
+            rawml->markup, /* html files */
+            rawml->flow->next /* css, skip first unparsed html part */
     };
     size_t i;
     for (i = 0; i < 2; i++) {
@@ -1979,7 +2011,7 @@ MOBI_RET mobi_strip_mobitags(MOBIPart *part) {
         }
         size_t size = (size_t) (data_cur - data_in);
         /* first chunk */
-        curr = mobi_list_add(curr, (size_t) (data_in - part->data ), data_in, size, false);
+        curr = mobi_list_add(curr, (size_t) (data_in - part->data), data_in, size, false);
         if (curr == NULL) {
             mobi_list_del_all(first);
             debug_print("%s\n", "Memory allocation failed");
@@ -1996,14 +2028,14 @@ MOBI_RET mobi_strip_mobitags(MOBIPart *part) {
             return MOBI_DATA_CORRUPT;
         }
         size_t size = (size_t) (part->data + part->size - data_in);
-        curr = mobi_list_add(curr, (size_t) (data_in - part->data ), data_in, size, false);
+        curr = mobi_list_add(curr, (size_t) (data_in - part->data), data_in, size, false);
         if (curr == NULL) {
             mobi_list_del_all(first);
             debug_print("%s\n", "Memory allocation failed");
             return MOBI_MALLOC_FAILED;
         }
         part_size += curr->size;
-        
+
         unsigned char *new_data = malloc(part_size);
         if (new_data == NULL) {
             mobi_list_del_all(first);
@@ -2045,8 +2077,9 @@ MOBI_RET mobi_parse_rawml(MOBIRawml *rawml, const MOBIData *m) {
  @param[in] reconstruct bool Recounstruct links, build opf, strip mobi-specific tags if true
  @return MOBI_RET status code (on success MOBI_SUCCESS)
  */
-MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_toc, bool parse_dict, bool reconstruct) {
-    
+MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_toc, bool parse_dict,
+                              bool reconstruct) {
+
     MOBI_RET ret;
     if (m == NULL) {
         debug_print("%s", "Mobi structure not initialized\n");
@@ -2055,7 +2088,7 @@ MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_to
     if (rawml == NULL) {
         return MOBI_INIT_FAILED;
     }
-    
+
     /* Get maximal size of text data */
     const size_t maxlen = mobi_get_text_maxsize(m);
     if (maxlen == MOBI_NOTSET) {
@@ -2075,7 +2108,7 @@ MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_to
         free(text);
         return ret;
     }
-    
+
     if (mobi_exists_fdst(m)) {
         /* Skip parsing if section count less or equal than 1 */
         if (m->mh->fdst_section_count && *m->mh->fdst_section_count > 1) {
@@ -2107,7 +2140,7 @@ MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_to
         }
         rawml->skel = skel_meta;
     }
-    
+
     /* fragment index */
     if (mobi_exists_frag_indx(m)) {
         MOBIIndx *frag_meta = mobi_init_indx();
@@ -2118,7 +2151,7 @@ MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_to
         }
         rawml->frag = frag_meta;
     }
-    
+
     if (parse_toc) {
         /* guide index */
         if (mobi_exists_guide_indx(m)) {
@@ -2130,7 +2163,7 @@ MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_to
             }
             rawml->guide = guide_meta;
         }
-        
+
         /* ncx index */
         if (mobi_exists_ncx(m)) {
             MOBIIndx *ncx_meta = mobi_init_indx();
@@ -2142,7 +2175,7 @@ MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_to
             rawml->ncx = ncx_meta;
         }
     }
-    
+
     if (parse_dict && mobi_is_dictionary(m)) {
         /* orth */
         MOBIIndx *orth_meta = mobi_init_indx();
@@ -2163,7 +2196,7 @@ MOBI_RET mobi_parse_rawml_opt(MOBIRawml *rawml, const MOBIData *m, bool parse_to
             rawml->infl = infl_meta;
         }
     }
-    
+
     ret = mobi_reconstruct_parts(rawml);
     if (ret != MOBI_SUCCESS) {
         return ret;
